@@ -18,6 +18,7 @@
 #include "threads/Thread.h"
 #include "utils/BitstreamStats.h"
 
+#include <atomic>
 #include <list>
 #include <mutex>
 #include <utility>
@@ -80,6 +81,9 @@ protected:
   //! Switch codec if needed. Called when the sample rate gotten from the
   //! codec changes, in which case we may want to switch passthrough on/off.
   bool SwitchCodecIfNeeded();
+  //! Passthrough is not possible for realtime streams, nor while the display is the
+  //! clock and a tempo other than 1.0 needs decoded audio.
+  bool AllowPassthrough() const;
   void SetSyncType(bool passthrough);
 
   CDVDMessageQueue m_messageQueue;
@@ -118,6 +122,9 @@ protected:
   SInfo            m_info;
 
   bool m_displayReset = false;
+  std::atomic_bool m_tempoActive = false; // playing at a tempo other than 1.0
+  bool m_tempoChanged = false; // check passthrough on the next decoded frame
+  int m_hintChannels = 0; // channel count of the stream, not of the codec output
   unsigned int m_disconAdjustTimeMs = 50; // maximum sync-off before adjusting
   int m_disconAdjustCounter = 0;
 };

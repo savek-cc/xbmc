@@ -82,9 +82,7 @@ CVideoPlayerAudio::~CVideoPlayerAudio()
 bool CVideoPlayerAudio::OpenStream(CDVDStreamInfo hints)
 {
   CLog::Log(LOGINFO, "Finding audio codec for: {}", hints.codec);
-  bool allowpassthrough = !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(CSettings::SETTING_VIDEOPLAYER_USEDISPLAYASCLOCK);
-  if (m_processInfo.IsRealtimeStream())
-    allowpassthrough = false;
+  bool allowpassthrough = AllowPassthrough();
 
   CAEStreamInfo::DataType streamType =
       m_audioSink.GetPassthroughStreamType(hints.codec, hints.samplerate, hints.profile);
@@ -116,6 +114,7 @@ void CVideoPlayerAudio::OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAu
 
   /* store our stream hints */
   m_streaminfo = hints;
+  m_hintChannels = hints.channels;
 
   /* update codec information from what codec gave out, if any */
   int channelsFromCodec   = m_pAudioCodec->GetFormat().m_channelLayout.Count();
@@ -370,6 +369,12 @@ void CVideoPlayerAudio::Process()
 
       if (m_processInfo.IsTempoAllowed(static_cast<float>(speed)/DVD_PLAYSPEED_NORMAL))
       {
+        const bool tempoActive = speed != DVD_PLAYSPEED_NORMAL;
+        if (tempoActive != m_tempoActive)
+        {
+          m_tempoActive = tempoActive;
+          m_tempoChanged = true;
+        }
         if (speed != m_speed)
         {
           if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
@@ -498,9 +503,9 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
       }
     }
 
-    // Display reset event has occurred
+    // Display reset event has occurred or the tempo left/returned to 1.0
     // See if we should enable passthrough
-    if (m_displayReset)
+    if (m_displayReset || m_tempoChanged)
     {
       if (SwitchCodecIfNeeded())
       {
@@ -657,15 +662,24 @@ bool CVideoPlayerAudio::SwitchCodecIfNeeded()
     CLog::Log(LOGDEBUG, "CVideoPlayerAudio: stream props changed, checking for passthrough");
 
   m_displayReset = false;
+  m_tempoChanged = false;
 
-  bool allowpassthrough = !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(CSettings::SETTING_VIDEOPLAYER_USEDISPLAYASCLOCK);
-  if (m_processInfo.IsRealtimeStream() || m_synctype == SYNC_RESAMPLE)
-    allowpassthrough = false;
+  bool allowpassthrough = AllowPassthrough();
+
+  // a passthrough codec reports the transport format (8 channels for DTS-HD MA), a
+  // decoder needs the channel count of the stream to match its channel layout
+  CDVDStreamInfo hints = m_streaminfo;
+  if (m_pAudioCodec->NeedPassthrough() && m_hintChannels > 0)
+    hints.channels = m_hintChannels;
 
   CAEStreamInfo::DataType streamType = m_audioSink.GetPassthroughStreamType(
-      m_streaminfo.codec, m_streaminfo.samplerate, m_streaminfo.profile);
+      hints.codec, hints.samplerate, hints.profile);
   std::unique_ptr<CDVDAudioCodec> codec = CDVDFactoryCodec::CreateAudioCodec(
-      m_streaminfo, m_processInfo, allowpassthrough, m_processInfo.AllowDTSHDDecode(), streamType);
+      hints, m_processInfo, allowpassthrough, m_processInfo.AllowDTSHDDecode(), streamType);
+
+  if (!codec)
+    CLog::Log(LOGWARNING, "CVideoPlayerAudio: no codec to switch passthrough {}",
+              allowpassthrough ? "on" : "off");
 
   if (!codec || codec->NeedPassthrough() == m_pAudioCodec->NeedPassthrough())
   {
@@ -674,6 +688,31 @@ bool CVideoPlayerAudio::SwitchCodecIfNeeded()
   }
 
   m_pAudioCodec = std::move(codec);
+  m_streaminfo.channels = hints.channels;
+
+  // passthrough switched SYNC_RESAMPLE to SYNC_DISCON, decoded audio resamples again
+  if (!m_pAudioCodec->NeedPassthrough() &&
+      (m_processInfo.IsRealtimeStream() ||
+       CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+           CSettings::SETTING_VIDEOPLAYER_USEDISPLAYASCLOCK)))
+    m_synctype = SYNC_RESAMPLE;
+
+  CLog::Log(LOGINFO, "CVideoPlayerAudio: passthrough {}",
+            m_pAudioCodec->NeedPassthrough() ? "enabled" : "disabled");
+
+  return true;
+}
+
+bool CVideoPlayerAudio::AllowPassthrough() const
+{
+  if (m_processInfo.IsRealtimeStream())
+    return false;
+
+  // the display as clock needs resampling only for tempo, at 1.0 the stream is passed
+  // through and synced by clock feedback
+  if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+          CSettings::SETTING_VIDEOPLAYER_USEDISPLAYASCLOCK))
+    return !m_tempoActive;
 
   return true;
 }
