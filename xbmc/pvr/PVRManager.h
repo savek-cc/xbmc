@@ -441,7 +441,7 @@ private:
   std::unique_ptr<CPVREpgContainer> m_epgContainer; /*!< the epg container */
   //@}
 
-  std::vector<std::shared_ptr<CPVRClient>> m_knownClients; /*!< vector with all known clients */
+  std::vector<int> m_knownClients; /*!< ids of all known clients */
   std::unique_ptr<CPVRManagerJobQueue> m_pendingUpdates; /*!< vector of pending pvr updates */
   std::shared_ptr<CPVRDatabase> m_database; /*!< the database for all PVR related data */
   mutable CCriticalSection

@@ -718,7 +718,7 @@ bool CPVRManager::UpdateComponents(ManagerState stateToCheck,
 
     if (!IsKnownClient(clientId))
     {
-      m_knownClients.emplace_back(client);
+      m_knownClients.emplace_back(clientId);
       newClients.emplace_back(client);
 
       CLog::LogFC(LOGDEBUG, LOGPVR, "Adding new PVR client {} to list of known clients",
@@ -801,8 +801,7 @@ void CPVRManager::UnloadComponents()
 
 bool CPVRManager::IsKnownClient(int clientID) const
 {
-  return std::ranges::any_of(m_knownClients, [clientID](const auto& client)
-                             { return client->GetID() == clientID; });
+  return std::ranges::find(m_knownClients, clientID) != m_knownClients.cend();
 }
 
 void CPVRManager::TriggerPlayChannelOnStartup()
