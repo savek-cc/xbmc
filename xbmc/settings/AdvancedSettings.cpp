@@ -226,6 +226,7 @@ void CAdvancedSettings::Initialize()
   m_videoFpsDetect = 1;
   m_gamesPacingMarginMs = 2.5f;
   m_maxTempo = 1.55f;
+  m_tempoStep = 0.1f;
   m_videoPreferStereoStream = false;
 
   m_videoDefaultLatency = 0.0;
@@ -838,6 +839,7 @@ void CAdvancedSettings::ParseSettingsFile(const std::string &file)
     //0 = disable fps detect, 1 = only detect on timestamps with uniform spacing, 2 detect on all timestamps
     XMLUtils::GetInt(pElement, "fpsdetect", m_videoFpsDetect, 0, 2);
     XMLUtils::GetFloat(pElement, "maxtempo", m_maxTempo, 1.5, 2.0);
+    XMLUtils::GetFloat(pElement, "tempostep", m_tempoStep, 0.05f, 0.5f);
     XMLUtils::GetBoolean(pElement, "preferstereostream", m_videoPreferStereoStream);
 
     // Store global display latency settings

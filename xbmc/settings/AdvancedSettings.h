@@ -205,6 +205,7 @@ class CAdvancedSettings : public ISettingCallback, public ISettingsHandler
     int  m_videoFpsDetect;
     float m_gamesPacingMarginMs;
     float m_maxTempo;
+    float m_tempoStep;
     bool m_videoPreferStereoStream = false;
 
     std::string m_videoDefaultPlayer;

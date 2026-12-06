@@ -19,6 +19,10 @@ enum class TempoStepChange
 {
   INCREASE,
   DECREASE,
+  //! Increase, and start again at normal tempo after the highest tempo
+  INCREASE_WRAPPING,
+  //! Decrease, but not below normal tempo
+  DECREASE_TO_NORMAL,
 };
 
 class CPlayerUtils

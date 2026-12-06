@@ -1370,14 +1370,16 @@ bool CApplication::OnAction(const CAction &action)
           CLog::Log(LOGDEBUG,"Resetting playspeed");
         return true;
       }
+      // tempo keys cycle between normal tempo and the highest tempo, the
+      // PlayerControl builtins and the JSON-RPC API step without wrapping
       else if (action.GetID() == ACTION_PLAYER_INCREASE_TEMPO)
       {
-        CPlayerUtils::AdvanceTempoStep(appPlayer, TempoStepChange::INCREASE);
+        CPlayerUtils::AdvanceTempoStep(appPlayer, TempoStepChange::INCREASE_WRAPPING);
         return true;
       }
       else if (action.GetID() == ACTION_PLAYER_DECREASE_TEMPO)
       {
-        CPlayerUtils::AdvanceTempoStep(appPlayer, TempoStepChange::DECREASE);
+        CPlayerUtils::AdvanceTempoStep(appPlayer, TempoStepChange::DECREASE_TO_NORMAL);
         return true;
       }
     }

@@ -13,9 +13,13 @@
 #include "application/ApplicationPlayer.h"
 #include "cores/playercorefactory/PlayerCoreFactory.h"
 #include "music/MusicUtils.h"
+#include "settings/AdvancedSettings.h"
+#include "settings/SettingsComponent.h"
 #include "utils/Variant.h"
 #include "video/VideoFileItemClassify.h"
 #include "video/guilib/VideoGUIUtils.h"
+
+#include <algorithm>
 
 using namespace KODI;
 
@@ -47,8 +51,9 @@ bool CPlayerUtils::IsItemPlayable(const CFileItem& itemIn)
 void CPlayerUtils::AdvanceTempoStep(const std::shared_ptr<CApplicationPlayer>& appPlayer,
                                     TempoStepChange change)
 {
-  const auto step = 0.1f;
-  const auto currentTempo = appPlayer->GetPlayTempo();
+  const auto advancedSettings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  const float step = advancedSettings->m_tempoStep;
+  const float currentTempo = appPlayer->GetPlayTempo();
   switch (change)
   {
     case TempoStepChange::INCREASE:
@@ -56,6 +61,16 @@ void CPlayerUtils::AdvanceTempoStep(const std::shared_ptr<CApplicationPlayer>& a
       break;
     case TempoStepChange::DECREASE:
       appPlayer->SetTempo(currentTempo - step);
+      break;
+    case TempoStepChange::INCREASE_WRAPPING:
+      // the margin absorbs float error, tempos are rounded to 0.01 anyway
+      if (currentTempo + step > advancedSettings->m_maxTempo + 0.01f)
+        appPlayer->SetTempo(1.0f);
+      else
+        appPlayer->SetTempo(currentTempo + step);
+      break;
+    case TempoStepChange::DECREASE_TO_NORMAL:
+      appPlayer->SetTempo(std::max(currentTempo - step, 1.0f));
       break;
   }
 }
