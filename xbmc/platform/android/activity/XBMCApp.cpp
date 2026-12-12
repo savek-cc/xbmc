@@ -247,7 +247,8 @@ void CXBMCApp::onStart()
 {
   android_printf("CXBMCApp::%s", __FUNCTION__);
 
-  if (m_firstrun)
+  // Only the first time: Kodi's thread lives as long as the activity, which may be started again
+  if (!m_thread.joinable())
   {
     // Register sink
     AE::CAESinkFactory::ClearSinks();
