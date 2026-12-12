@@ -966,6 +966,24 @@ std::vector<int> CXBMCApp::GetInputDeviceIds()
 
 void CXBMCApp::ProcessSlow()
 {
+  // Kodi's own thread updates the display modes and handles intents, see onDisplayChanged() and
+  // onNewIntent()
+  if (m_displayModesChanged.exchange(false))
+  {
+    CWinSystemAndroid* winSystemAndroid =
+        dynamic_cast<CWinSystemAndroid*>(CServiceBroker::GetWinSystem());
+    if (winSystemAndroid)
+      winSystemAndroid->UpdateDisplayModes();
+  }
+
+  std::vector<CJNIIntent> intents;
+  {
+    std::unique_lock lock(m_intentsSection);
+    intents.swap(m_intents);
+  }
+  for (auto& intent : intents)
+    HandleIntent(std::move(intent));
+
   if ((m_playback_state & PLAYBACK_STATE_PLAYING) && !m_mediaSessionUpdated &&
       m_mediaSession->isActive())
     UpdateSessionState();
@@ -1360,6 +1378,14 @@ void CXBMCApp::OnWakeup()
 }
 
 void CXBMCApp::onNewIntent(CJNIIntent intent)
+{
+  // Handled on Kodi's thread (see ProcessSlow()): Kodi may not run yet, and the intent's work needs
+  // its services
+  std::unique_lock lock(m_intentsSection);
+  m_intents.emplace_back(std::move(intent));
+}
+
+void CXBMCApp::HandleIntent(CJNIIntent intent)
 {
   if (!intent)
   {
@@ -1757,10 +1783,8 @@ void CXBMCApp::onDisplayChanged(int displayId)
     // Display mode has been changed during app startup; we want to reset audio engine on next ACTION_HDMI_AUDIO_PLUG event
     m_aeReset = true;
 
-  // Update display modes
-  CWinSystemAndroid* winSystemAndroid = dynamic_cast<CWinSystemAndroid*>(CServiceBroker::GetWinSystem());
-  if (winSystemAndroid)
-    winSystemAndroid->UpdateDisplayModes();
+  // Kodi's own thread updates the display modes (see ProcessSlow()), as it uses them
+  m_displayModesChanged = true;
 
   m_displayChangeEvent.Set();
   m_inputHandler.setDPI(GetDPI());

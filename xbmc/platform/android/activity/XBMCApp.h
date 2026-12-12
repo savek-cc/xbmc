@@ -237,6 +237,7 @@ private:
   std::unique_ptr<jni::CJNIXBMCMainView> m_mainView;
   std::unique_ptr<jni::CJNIXBMCMediaSession> m_mediaSession;
   std::string GetFilenameFromIntent(const CJNIIntent &intent);
+  void HandleIntent(CJNIIntent intent);
 
   void run();
   void stop();
@@ -256,6 +257,7 @@ private:
   bool m_hdmiSource{false};
   bool m_wakeUp{false};
   bool m_aeReset{false};
+  std::atomic<bool> m_displayModesChanged{false};
   bool m_hdmiPlugged{true};
   bool m_mediaSessionUpdated{false};
   IInputDeviceCallbacks* m_inputDeviceCallbacks{nullptr};
@@ -275,6 +277,9 @@ private:
   // m_runningSection, which calls from Java threads hold shared.
   std::atomic<bool> m_kodiRunning{false};
   CSharedSection m_runningSection;
+
+  CCriticalSection m_intentsSection;
+  std::vector<CJNIIntent> m_intents; // guarded by m_intentsSection
 
   CVideoSyncAndroid* m_syncImpl{nullptr};
   CEvent m_vsyncEvent;
