@@ -72,6 +72,7 @@
 
 #ifdef TARGET_ANDROID
 #include "platform/android/activity/XBMCApp.h"
+#include "windowing/android/WinSystemAndroid.h"
 #endif
 #ifdef TARGET_DARWIN_EMBEDDED
 #include "platform/darwin/DarwinUtils.h"
@@ -262,16 +263,28 @@ void CApplicationMessageHandling::OnApplicationMessage(MESSAGING::ThreadMessage*
 
 #ifdef TARGET_ANDROID
     case TMSG_DISPLAY_SETUP:
-      // We might come from a refresh rate switch destroying the native window; use the context resolution
-      *static_cast<bool*>(pMsg->lpVoid) =
-          m_app.InitWindow(CServiceBroker::GetWinSystem()->GetGfxContext().GetVideoResolution());
-      m_app.GetComponent<CApplicationPowerHandling>()->SetRenderGUI(true);
+    {
+      // Kodi may already use the window: CreateGUI() takes one that comes while Kodi starts.
+      // Otherwise we might come from a refresh rate switch destroying the native window; use the
+      // context resolution.
+      const auto winSystem = static_cast<CWinSystemAndroid*>(CServiceBroker::GetWinSystem());
+      const bool hasWindow = winSystem->HasCurrentWindow() ||
+                             m_app.InitWindow(winSystem->GetGfxContext().GetVideoResolution());
+      m_app.GetComponent<CApplicationPowerHandling>()->SetRenderGUI(hasWindow);
       break;
+    }
 
     case TMSG_DISPLAY_DESTROY:
-      *static_cast<bool*>(pMsg->lpVoid) = CServiceBroker::GetWinSystem()->DestroyWindow();
-      m_app.GetComponent<CApplicationPowerHandling>()->SetRenderGUI(false);
+    {
+      // Kodi may already use a window that came while Kodi started, after this was sent
+      const auto winSystem = static_cast<CWinSystemAndroid*>(CServiceBroker::GetWinSystem());
+      if (!winSystem->HasCurrentWindow())
+      {
+        winSystem->DestroyWindow();
+        m_app.GetComponent<CApplicationPowerHandling>()->SetRenderGUI(false);
+      }
       break;
+    }
 
     case TMSG_RESUMEAPP:
     {

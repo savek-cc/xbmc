@@ -442,7 +442,6 @@ void CXBMCApp::onCreateWindow(ANativeWindow* window)
 void CXBMCApp::onResizeWindow()
 {
   android_printf("CXBMCApp::%s", __FUNCTION__);
-  m_window.reset();
   // no need to do anything because we are fixed in fullscreen landscape mode
 }
 
@@ -540,7 +539,12 @@ void CXBMCApp::Quit()
       break;
   }
 
-  m_exiting = true; // enter stage two: android activity has finished. go on with stopping Kodi
+  {
+    // Under the lock, so that nobody waiting for the main window misses it
+    std::unique_lock lock(m_windowSection);
+    m_exiting = true; // enter stage two: android activity has finished. go on with stopping Kodi
+  }
+  m_windowCondition.notifyAll();
   if (const auto messenger = CServiceBroker::GetAppMessenger())
     messenger->PostMsg(msgId);
 
@@ -670,7 +674,6 @@ void CXBMCApp::run()
   if (!GetNativeWindow(30000))
     return;
 
-  m_firstrun = false;
   android_printf(" => running XBMC_Run...");
 
   CAppEnvironment::SetUp(std::make_shared<CAppParams>());
@@ -680,28 +683,39 @@ void CXBMCApp::run()
   android_printf(" => XBMC_Run finished with %d", status);
 }
 
-bool CXBMCApp::XBMC_SetupDisplay()
+void CXBMCApp::XBMC_SetupDisplay()
 {
   android_printf("XBMC_SetupDisplay()");
-  bool result;
-  CServiceBroker::GetAppMessenger()->SendMsg(TMSG_DISPLAY_SETUP, -1, -1,
-                                             static_cast<void*>(&result));
-  return result;
+  // Before Kodi has its messenger, it picks up the window itself when it starts. After that it is
+  // told without waiting: its loop may not run yet, and nothing here needs the result.
+  if (const auto messenger = CServiceBroker::GetAppMessenger())
+    messenger->PostMsg(TMSG_DISPLAY_SETUP);
 }
 
-bool CXBMCApp::XBMC_DestroyDisplay()
+void CXBMCApp::XBMC_DestroyDisplay()
 {
   android_printf("XBMC_DestroyDisplay()");
-  bool result;
-  CServiceBroker::GetAppMessenger()->SendMsg(TMSG_DISPLAY_DESTROY, -1, -1,
-                                             static_cast<void*>(&result));
-  return result;
+  const auto messenger = CServiceBroker::GetAppMessenger();
+  if (!messenger)
+    return; // Kodi has no display yet, and finds no window when it starts
+
+  // Android wants the surface released before surfaceDestroyed() returns, so wait for Kodi to let
+  // go of it. Until its loop runs, nobody would answer: queue it in order with any setup instead.
+  if (m_kodiRunning)
+    messenger->SendMsg(TMSG_DISPLAY_DESTROY);
+  else
+    messenger->PostMsg(TMSG_DISPLAY_DESTROY);
 }
 
 bool CXBMCApp::SetBuffersGeometry(int width, int height, int format)
 {
-  if (m_window)
-    return m_window->SetBuffersGeometry(width, height, format);
+  std::shared_ptr<CNativeWindow> window;
+  {
+    std::unique_lock lock(m_windowSection);
+    window = m_window;
+  }
+  if (window)
+    return window->SetBuffersGeometry(width, height, format);
 
   return false;
 }
@@ -1665,12 +1679,27 @@ std::string CXBMCApp::GetFilenameFromIntent(const CJNIIntent &intent)
   return ret;
 }
 
+void CXBMCApp::SetNativeWindow(std::shared_ptr<CNativeWindow> window)
+{
+  {
+    std::unique_lock lock(m_windowSection);
+    m_window = std::move(window);
+  }
+  m_windowCondition.notifyAll();
+}
+
 std::shared_ptr<CNativeWindow> CXBMCApp::GetNativeWindow(int timeout) const
 {
-  if (!m_window)
-    m_mainView->waitForSurface(timeout);
-
+  std::unique_lock lock(m_windowSection);
+  m_windowCondition.wait(lock, std::chrono::milliseconds(timeout),
+                         [this] { return m_window || m_exiting; });
   return m_window;
+}
+
+bool CXBMCApp::IsNativeWindow(const std::shared_ptr<CNativeWindow>& window) const
+{
+  std::unique_lock lock(m_windowSection);
+  return window == m_window;
 }
 
 void CXBMCApp::SetKodiRunning(bool running)
@@ -1813,19 +1842,17 @@ void CXBMCApp::surfaceCreated(CJNISurfaceHolder holder)
 {
   android_printf("CXBMCApp::%s", __FUNCTION__);
 
-  m_window = CNativeWindow::CreateFromSurface(holder);
-  if (m_window == nullptr)
+  auto window = CNativeWindow::CreateFromSurface(holder);
+  if (!window)
   {
     android_printf(" => invalid ANativeWindow object");
     return;
   }
+  // Hand it over before telling Kodi, which may be waiting for it itself
+  SetNativeWindow(std::move(window));
 
-  if (!m_firstrun)
-    XBMC_SetupDisplay();
-
-  auto& components = CServiceBroker::GetAppComponents();
-  const auto appPower = components.GetComponent<CApplicationPowerHandling>();
-  appPower->SetRenderGUI(true);
+  // Kodi turns rendering back on once it has set up the window
+  XBMC_SetupDisplay();
 }
 
 void CXBMCApp::surfaceDestroyed(CJNISurfaceHolder holder)
@@ -1835,8 +1862,8 @@ void CXBMCApp::surfaceDestroyed(CJNISurfaceHolder holder)
   auto& components = CServiceBroker::GetAppComponents();
   const auto appPower = components.GetComponent<CApplicationPowerHandling>();
   appPower->SetRenderGUI(false);
+  // Nobody picks up the dying surface from now on
+  SetNativeWindow(nullptr);
   if (!m_exiting)
     XBMC_DestroyDisplay();
-
-  m_window.reset();
 }

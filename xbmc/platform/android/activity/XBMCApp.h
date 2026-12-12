@@ -17,6 +17,8 @@
 #include "JNIXBMCMediaSession.h"
 #include "interfaces/IAnnouncer.h"
 #include "platform/xbmc.h"
+#include "threads/Condition.h"
+#include "threads/CriticalSection.h"
 #include "threads/Event.h"
 #include "threads/SharedSection.h"
 #include "utils/Geometry.h"
@@ -149,6 +151,10 @@ public:
   void Quit();
 
   std::shared_ptr<CNativeWindow> GetNativeWindow(int timeout) const;
+  /*!
+   * \brief Whether window is still the main window. Never waits.
+   */
+  bool IsNativeWindow(const std::shared_ptr<CNativeWindow>& window) const;
 
   /*!
    * \brief Called by Kodi as it enters its loop, and as it takes its services down.
@@ -263,7 +269,6 @@ private:
   IInputDeviceCallbacks* m_inputDeviceCallbacks{nullptr};
   IInputDeviceEventHandler* m_inputDeviceEventHandler{nullptr};
   bool m_hasReqVisible{false};
-  bool m_firstrun{true};
   std::atomic<bool> m_exiting{false};
   int m_exitCode{0};
   bool m_bResumePlayback{false};
@@ -271,7 +276,11 @@ private:
   mutable CCriticalSection m_applicationsMutex;
   mutable std::vector<androidPackage> m_applications;
 
-  std::shared_ptr<CNativeWindow> m_window;
+  void SetNativeWindow(std::shared_ptr<CNativeWindow> window);
+
+  mutable CCriticalSection m_windowSection;
+  mutable XbmcThreads::ConditionVariable m_windowCondition;
+  std::shared_ptr<CNativeWindow> m_window; // guarded by m_windowSection
 
   // Kodi runs from entering its loop until it takes its services down. Changed under
   // m_runningSection, which calls from Java threads hold shared.
@@ -285,8 +294,8 @@ private:
   CEvent m_vsyncEvent;
   CEvent m_displayChangeEvent;
 
-  bool XBMC_DestroyDisplay();
-  bool XBMC_SetupDisplay();
+  void XBMC_DestroyDisplay();
+  void XBMC_SetupDisplay();
 
   void OnSleep();
   void OnWakeup();
