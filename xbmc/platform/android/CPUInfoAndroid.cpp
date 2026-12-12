@@ -35,11 +35,15 @@ CCPUInfoAndroid::CCPUInfoAndroid()
 {
   if (m_posixFile && m_posixFile->Open(CURL("/proc/cpuinfo")))
   {
-    std::array<char, 2048> buffer = {};
+    std::string cpuInfo;
+    std::array<char, 2048> buffer;
+    ssize_t bytesRead;
+    while ((bytesRead = m_posixFile->Read(buffer.data(), buffer.size())) > 0)
+      cpuInfo.append(buffer.data(), bytesRead);
 
-    if (0 < m_posixFile->Read(buffer.data(), buffer.size()))
+    if (!cpuInfo.empty())
     {
-      for (const auto& line : StringUtils::Split(buffer.data(), '\n'))
+      for (const auto& line : StringUtils::Split(cpuInfo, '\n'))
       {
         if (line.find("vendor_id") != std::string::npos)
           m_cpuVendor = line.substr(line.find(':') + 2);
