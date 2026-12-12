@@ -489,6 +489,15 @@ void CXBMCApp::Initialize()
 {
   CServiceBroker::GetAnnouncementManager()->AddAnnouncer(
       this, ANNOUNCEMENT::Input | ANNOUNCEMENT::Player | ANNOUNCEMENT::Info);
+
+  // Kodi has its messenger now. If the activity has finished before, Quit() couldn't tell it.
+  bool exiting;
+  {
+    std::unique_lock lock(m_windowSection);
+    exiting = m_exiting;
+  }
+  if (exiting)
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_QUIT);
 }
 
 void CXBMCApp::Deinitialize()
@@ -670,9 +679,10 @@ void CXBMCApp::run()
 
   SetupEnv();
 
-  // Wait for main window
-  if (!GetNativeWindow(30000))
-    return;
+  // Wait for main window. It only comes once Kodi is shown, which may take long, e.g. if Kodi was
+  // started with the display off.
+  if (!GetNativeWindow())
+    return; // the activity has finished first
 
   android_printf(" => running XBMC_Run...");
 
@@ -700,7 +710,8 @@ void CXBMCApp::XBMC_DestroyDisplay()
     return; // Kodi has no display yet, and finds no window when it starts
 
   // Android wants the surface released before surfaceDestroyed() returns, so wait for Kodi to let
-  // go of it. Until its loop runs, nobody would answer: queue it in order with any setup instead.
+  // go of it. That is safe while it runs, as it doesn't wait for the window then. Until then,
+  // queue it in order with any setup instead.
   if (m_kodiRunning)
     messenger->SendMsg(TMSG_DISPLAY_DESTROY);
   else
@@ -709,12 +720,7 @@ void CXBMCApp::XBMC_DestroyDisplay()
 
 bool CXBMCApp::SetBuffersGeometry(int width, int height, int format)
 {
-  std::shared_ptr<CNativeWindow> window;
-  {
-    std::unique_lock lock(m_windowSection);
-    window = m_window;
-  }
-  if (window)
+  if (const auto window = GetNativeWindow())
     return window->SetBuffersGeometry(width, height, format);
 
   return false;
@@ -1688,11 +1694,13 @@ void CXBMCApp::SetNativeWindow(std::shared_ptr<CNativeWindow> window)
   m_windowCondition.notifyAll();
 }
 
-std::shared_ptr<CNativeWindow> CXBMCApp::GetNativeWindow(int timeout) const
+std::shared_ptr<CNativeWindow> CXBMCApp::GetNativeWindow() const
 {
   std::unique_lock lock(m_windowSection);
-  m_windowCondition.wait(lock, std::chrono::milliseconds(timeout),
-                         [this] { return m_window || m_exiting; });
+  // Once Kodi runs, nobody waits, least of all the UI thread: it brings the window. When Kodi has
+  // stopped running, the activity has finished already.
+  if (!m_kodiRunning)
+    m_windowCondition.wait(lock, [this] { return m_window || m_exiting; });
   return m_window;
 }
 

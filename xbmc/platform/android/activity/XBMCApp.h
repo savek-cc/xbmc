@@ -150,7 +150,11 @@ public:
   bool Stop(int exitCode);
   void Quit();
 
-  std::shared_ptr<CNativeWindow> GetNativeWindow(int timeout) const;
+  /*!
+   * \brief Returns the main window, if any. Until Kodi runs, only its own thread asks, and waits for
+   * the window: it can't go on without, and the display may just be off.
+   */
+  std::shared_ptr<CNativeWindow> GetNativeWindow() const;
   /*!
    * \brief Whether window is still the main window. Never waits.
    */
