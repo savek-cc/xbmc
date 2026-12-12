@@ -1921,6 +1921,11 @@ bool CApplication::Stop(int exitCode)
 
     m_ServiceManager->GetNetwork().NetworkMessage(CNetworkBase::SERVICES_DOWN, 0);
 
+#if defined(TARGET_ANDROID)
+    // Like the network services: wait for calls from Java threads, and take no more
+    CXBMCApp::Get().SetKodiRunning(false);
+#endif
+
 #ifdef HAS_ZEROCONF
     if(CZeroconfBrowser::IsInstantiated())
     {

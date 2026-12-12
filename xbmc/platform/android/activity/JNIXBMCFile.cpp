@@ -9,6 +9,7 @@
 #include "JNIXBMCFile.h"
 
 #include "CompileInfo.h"
+#include "XBMCApp.h"
 #include "utils/FileUtils.h"
 #include "utils/log.h"
 
@@ -46,6 +47,11 @@ void CJNIXBMCFile::RegisterNatives(JNIEnv *env)
 
 jboolean CJNIXBMCFile::_open(JNIEnv *env, jobject thiz, jstring path)
 {
+  // The content provider asks from its own threads, also while Kodi doesn't run
+  const auto kodi = CXBMCApp::Get().LockRunningKodi();
+  if (!kodi)
+    return false;
+
   std::string strPath = jcast<std::string>(jhstring::fromJNI(path));
 
   if (find_instance(thiz))
@@ -76,7 +82,9 @@ jboolean CJNIXBMCFile::_open(JNIEnv *env, jobject thiz, jstring path)
 void CJNIXBMCFile::_close(JNIEnv *env, jobject thiz)
 {
   CJNIXBMCFile *inst = find_instance(thiz);
-  if (inst)
+  // Left behind once Kodi has stopped running, together with the file's source
+  const auto kodi = CXBMCApp::Get().LockRunningKodi();
+  if (inst && kodi)
   {
     inst->m_file->Close();
     remove_instance(inst);
@@ -92,7 +100,9 @@ jbyteArray CJNIXBMCFile::_read(JNIEnv *env, jobject thiz)
   CJNIXBMCFile *inst = find_instance(thiz);
   if (inst && inst->m_file)
   {
-    sz = inst->m_file->Read((void*)buffer, BUFFSIZE);
+    // The file ends once Kodi has stopped running, taking its source down
+    const auto kodi = CXBMCApp::Get().LockRunningKodi();
+    sz = kodi ? inst->m_file->Read((void*)buffer, BUFFSIZE) : 0;
     if (sz <= 0)
     {
       inst->m_eof = true;

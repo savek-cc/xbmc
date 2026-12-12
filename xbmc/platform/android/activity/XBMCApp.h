@@ -18,11 +18,13 @@
 #include "interfaces/IAnnouncer.h"
 #include "platform/xbmc.h"
 #include "threads/Event.h"
+#include "threads/SharedSection.h"
 #include "utils/Geometry.h"
 
 #include <atomic>
 #include <map>
 #include <memory>
+#include <shared_mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -148,6 +150,17 @@ public:
 
   std::shared_ptr<CNativeWindow> GetNativeWindow(int timeout) const;
 
+  /*!
+   * \brief Called by Kodi as it enters its loop, and as it takes its services down.
+   */
+  void SetKodiRunning(bool running);
+  /*!
+   * \brief Lets a call from a Java thread use Kodi's services, which only exist while Kodi runs.
+   * \return A lock that keeps Kodi from taking them down until it is released, or none if Kodi
+   * doesn't run.
+   */
+  std::shared_lock<CSharedSection> LockRunningKodi();
+
   bool SetBuffersGeometry(int width, int height, int format);
   static int android_printf(const char *format, ...);
 
@@ -257,6 +270,11 @@ private:
   mutable std::vector<androidPackage> m_applications;
 
   std::shared_ptr<CNativeWindow> m_window;
+
+  // Kodi runs from entering its loop until it takes its services down. Changed under
+  // m_runningSection, which calls from Java threads hold shared.
+  std::atomic<bool> m_kodiRunning{false};
+  CSharedSection m_runningSection;
 
   CVideoSyncAndroid* m_syncImpl{nullptr};
   CEvent m_vsyncEvent;

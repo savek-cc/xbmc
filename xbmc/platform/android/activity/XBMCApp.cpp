@@ -1640,6 +1640,22 @@ std::shared_ptr<CNativeWindow> CXBMCApp::GetNativeWindow(int timeout) const
   return m_window;
 }
 
+void CXBMCApp::SetKodiRunning(bool running)
+{
+  // Waits for calls from Java threads, which no longer wait for Kodi's thread when it stops: its
+  // messenger is down by then
+  std::unique_lock lock(m_runningSection);
+  m_kodiRunning = running;
+}
+
+std::shared_lock<CSharedSection> CXBMCApp::LockRunningKodi()
+{
+  std::shared_lock lock(m_runningSection);
+  if (!m_kodiRunning)
+    lock.unlock();
+  return lock;
+}
+
 // The map must contain keys "id" and "color", both are integers
 void CXBMCApp::SetViewBackgroundColorCallback(void* mapVariant)
 {

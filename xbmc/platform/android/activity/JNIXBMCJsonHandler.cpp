@@ -9,6 +9,7 @@
 #include "JNIXBMCJsonHandler.h"
 
 #include "CompileInfo.h"
+#include "XBMCApp.h"
 #include "interfaces/json-rpc/JSONRPC.h"
 #include "interfaces/json-rpc/JSONServiceDescription.h"
 #include "interfaces/json-rpc/JSONUtils.h"
@@ -36,6 +37,12 @@ void CJNIXBMCJsonHandler::RegisterNatives(JNIEnv *env)
 
 jstring CJNIXBMCJsonHandler::_requestJSON(JNIEnv *env, jobject thiz, jstring request)
 {
+  // Java asks from its own threads (TV channels, search, content providers), also while Kodi
+  // doesn't run. Callers handle null.
+  const auto kodi = CXBMCApp::Get().LockRunningKodi();
+  if (!kodi)
+    return nullptr;
+
   CJNIClient client;
   CJNITransportLayer transportLayer;
 
