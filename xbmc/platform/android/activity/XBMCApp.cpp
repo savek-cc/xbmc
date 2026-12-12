@@ -409,7 +409,9 @@ void CXBMCApp::onDestroy()
   unregisterReceiver(*this);
 
   UnregisterDisplayListener();
-  CServiceBroker::GetAnnouncementManager()->RemoveAnnouncer(this);
+  // Kodi may not have started
+  if (const auto announcementManager = CServiceBroker::GetAnnouncementManager())
+    announcementManager->RemoveAnnouncer(this);
 
   m_mediaSession.release();
 }
@@ -514,7 +516,8 @@ bool CXBMCApp::Stop(int exitCode)
 
 void CXBMCApp::Quit()
 {
-  CLog::Log(LOGINFO, "XBMCApp: Stopping the application...");
+  // Kodi may not have started yet, or may have stopped already: CLog may not be up
+  android_printf("XBMCApp: Stopping the application...");
 
   uint32_t msgId;
   switch (m_exitCode)
@@ -532,16 +535,18 @@ void CXBMCApp::Quit()
       msgId = TMSG_RESTARTAPP;
       break;
     default:
-      CLog::Log(LOGWARNING, "CXBMCApp::Stop : Unexpected exit code. Defaulting to QUIT.");
+      android_printf("CXBMCApp::Stop : Unexpected exit code. Defaulting to QUIT.");
       msgId = TMSG_QUIT;
       break;
   }
 
   m_exiting = true; // enter stage two: android activity has finished. go on with stopping Kodi
-  CServiceBroker::GetAppMessenger()->PostMsg(msgId);
+  if (const auto messenger = CServiceBroker::GetAppMessenger())
+    messenger->PostMsg(msgId);
 
   // wait for the run thread to finish
-  m_thread.join();
+  if (m_thread.joinable())
+    m_thread.join();
 
   // Note: CLog no longer available here.
   android_printf("CXBMCApp::%s: Application stopped!", __FUNCTION__);
@@ -1285,7 +1290,9 @@ void CXBMCApp::onReceive(CJNIIntent intent)
     if (m_hdmiPlugged && m_aeReset)
     {
       android_printf("CXBMCApp::onReceive: Reset audio engine");
-      CServiceBroker::GetActiveAE()->DeviceChange();
+      // Not there before Kodi has started
+      if (IAE* ae = CServiceBroker::GetActiveAE())
+        ae->DeviceChange();
       m_aeReset = false;
     }
     if (m_hdmiPlugged && m_wakeUp)
@@ -1777,7 +1784,8 @@ void CXBMCApp::onDisplayAdded(int displayId)
 
 void CXBMCApp::onDisplayChanged(int displayId)
 {
-  CLog::Log(LOGDEBUG, "CXBMCApp::{}: id: {}", __FUNCTION__, displayId);
+  // Also called before Kodi has started, and so before CLog is up
+  android_printf("CXBMCApp::%s: id: %d", __FUNCTION__, displayId);
 
   if (!g_application.IsInitialized())
     // Display mode has been changed during app startup; we want to reset audio engine on next ACTION_HDMI_AUDIO_PLUG event
